@@ -1,0 +1,60 @@
+
+name: Build APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v4
+
+      - name: Instalar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Instalar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Criar o projeto Android com Capacitor
+        run: |
+          mkdir -p www
+          HTML=$(ls *.html 2>/dev/null | head -n 1)
+          if [ -z "$HTML" ]; then echo "Nenhum arquivo .html na raiz do repositório"; exit 1; fi
+          echo "Usando: $HTML"
+          cp "$HTML" www/index.html
+          npm init -y
+          npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          npx cap init "Shootings Between Cameras" com.jngamesforever.shootingsbetweencameras --web-dir www
+          npx cap add android
+
+      - name: Configurar permissoes e orientacao
+        run: |
+          MANIFEST=android/app/src/main/AndroidManifest.xml
+          # Permissoes: camera, vibracao e audio
+          sed -i 's#<application#<uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <uses-feature android:name="android.hardware.sensor.gyroscope" android:required="false" />\n    <application#' "$MANIFEST"
+          # Jogo sempre na horizontal
+          sed -i 's#<activity#<activity android:screenOrientation="sensorLandscape"#' "$MANIFEST"
+          npx cap sync android
+          echo "----- AndroidManifest.xml -----"
+          cat "$MANIFEST"
+
+      - name: Compilar o APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Enviar o APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: shootings-between-cameras-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
